@@ -101,6 +101,10 @@ function PostsTab() {
   const [editId, setEditId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editContent, setEditContent] = useState('');
+  const [editImages, setEditImages] = useState<string[]>([]); // 编辑中的图片 (base64)
+  const [editImagesLoading, setEditImagesLoading] = useState(false);
+  const [zoom, setZoom] = useState<string | null>(null); // 图片放大预览
+  const editFileRef = useRef<HTMLInputElement>(null);
   const pageSize = 10;
 
   const load = useCallback(() => {
@@ -114,9 +118,36 @@ function PostsTab() {
 
   useEffect(() => { load(); }, [load]);
 
+  // 打开编辑: 详情接口才会返回完整图片, 列表里只有数量
+  const openEdit = async (p: any) => {
+    setEditId(p.id); setEditTitle(p.title); setEditContent(p.content);
+    setEditImages([]); setErr('');
+    if (!p.imageCount) return;
+    setEditImagesLoading(true);
+    try {
+      const d = await api.get<{ images?: string[] }>(`/api/posts/${p.id}`);
+      setEditImages(d.images || []);
+    } catch (e: any) { setErr(e.message); }
+    finally { setEditImagesLoading(false); }
+  };
+
+  const addEditImages = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    const arr = Array.from(files);
+    if (editImages.length + arr.length > 3) setErr('最多只能有 3 张图片');
+    arr.slice(0, 3 - editImages.length).forEach(f => {
+      if (f.size > 10 * 1024 * 1024) { setErr(`图片 ${f.name} 超过 10MB, 请压缩后上传`); return; }
+      compressImage(f, 1280, 0.7)
+        .then(url => setEditImages(prev => [...prev, url]))
+        .catch(() => setErr(`图片 ${f.name} 处理失败`));
+    });
+    e.target.value = '';
+  };
+
   const saveEdit = async () => {
     if (!editId) return;
-    try { await api.patch(`/api/posts/${editId}`, { title: editTitle, content: editContent }); setEditId(null); load(); }
+    try { await api.patch(`/api/posts/${editId}`, { title: editTitle, content: editContent, images: editImages }); setEditId(null); load(); }
     catch (e: any) { setErr(e.message); }
   };
   const delPost = async (id: string) => {
@@ -142,6 +173,27 @@ function PostsTab() {
           <h3 className="mb-2 font-semibold text-blue-900">编辑帖子</h3>
           <input value={editTitle} onChange={e => setEditTitle(e.target.value)} className="mb-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" placeholder="标题" />
           <textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={4} className="mb-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" placeholder="内容" />
+          {/* 图片编辑: 查看 / 删除 / 新增 (最多 3 张) */}
+          <div className="mb-2">
+            <div className="mb-1 text-xs text-gray-500">
+              图片 ({editImages.length}/3){editImagesLoading ? ' · 加载中…' : ''}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {editImages.map((img, i) => (
+                <div key={i} className="relative h-20 w-20 overflow-hidden rounded-lg border border-gray-200 bg-white">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={img} alt="" onClick={() => setZoom(img)} className="h-full w-full cursor-zoom-in object-cover" />
+                  <button onClick={() => setEditImages(prev => prev.filter((_, idx) => idx !== i))} className="absolute right-0 top-0 h-5 w-5 rounded-bl-lg bg-black/50 text-xs text-white">×</button>
+                </div>
+              ))}
+              {editImages.length < 3 && (
+                <button onClick={() => editFileRef.current?.click()} className="flex h-20 w-20 flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 text-xs text-gray-400 hover:border-blue-400 hover:text-blue-500">
+                  + 添加
+                </button>
+              )}
+              <input ref={editFileRef} type="file" accept="image/*" multiple hidden onChange={addEditImages} />
+            </div>
+          </div>
           <div className="flex gap-2">
             <button onClick={saveEdit} className="rounded-lg bg-blue-600 px-4 py-1.5 text-sm text-white">保存</button>
             <button onClick={() => setEditId(null)} className="rounded-lg bg-gray-200 px-4 py-1.5 text-sm text-gray-700">取消</button>
@@ -162,10 +214,10 @@ function PostsTab() {
                     <h4 className="truncate font-semibold text-gray-900">{p.title}</h4>
                   </div>
                   <p className="mt-1 line-clamp-2 text-sm text-gray-600">{p.content}</p>
-                  <p className="mt-2 text-xs text-gray-400">作者: {p.author?.nickname} · {fmtDate(p.createdAt)}</p>
+                  <p className="mt-2 text-xs text-gray-400">作者: {p.author?.nickname} · {fmtDate(p.createdAt)}{p.imageCount > 0 ? ` · 附图 ${p.imageCount} 张` : ''}</p>
                 </div>
                 <div className="flex shrink-0 flex-col gap-1.5">
-                  <button onClick={() => { setEditId(p.id); setEditTitle(p.title); setEditContent(p.content); }} className="rounded-lg bg-blue-50 px-3 py-1 text-xs text-blue-600">编辑</button>
+                  <button onClick={() => openEdit(p)} className="rounded-lg bg-blue-50 px-3 py-1 text-xs text-blue-600">编辑</button>
                   <button onClick={() => togglePin(p)} className={`rounded-lg px-3 py-1 text-xs ${p.pinned ? 'bg-gray-100 text-gray-600' : 'bg-red-50 text-red-600'}`}>{p.pinned ? '取消置顶' : '置顶'}</button>
                   <button onClick={() => delPost(p.id)} className="rounded-lg bg-red-50 px-3 py-1 text-xs text-red-600">删除</button>
                 </div>
@@ -179,6 +231,14 @@ function PostsTab() {
           <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1} className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm disabled:opacity-40">上一页</button>
           <span className="text-sm text-gray-500">第 {page} 页 / 共 {Math.ceil(total / pageSize)} 页</span>
           <button onClick={() => setPage(p => p + 1)} disabled={page * pageSize >= total} className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm disabled:opacity-40">下一页</button>
+        </div>
+      )}
+
+      {/* 图片放大预览 */}
+      {zoom && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80" onClick={() => setZoom(null)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={zoom} alt="" className="max-h-[85vh] max-w-[92vw] rounded-xl object-contain" />
         </div>
       )}
     </div>

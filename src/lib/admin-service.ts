@@ -2,6 +2,7 @@
 import { UserRole, UserStatus, PostStatus, VerificationStatus } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { postListSelect, fetchImageCounts } from '@/lib/post-list';
 
 // 违规类型标签映射
 export const VIOLATION_TYPE_LABEL: Record<string, string> = {
@@ -104,16 +105,19 @@ export async function listPosts(page: number, pageSize: number, status?: PostSta
     ...(status ? { status } : {}),
     ...(kw ? { OR: [{ title: { contains: kw } }, { content: { contains: kw } }] } : {}),
   };
-  const [items, total] = await Promise.all([
+  const [rows, total] = await Promise.all([
     prisma.post.findMany({
       where,
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * pageSize,
       take: pageSize,
-      include: { author: { select: { id: true, nickname: true, email: true } } },
+      // 不取 images: 后台列表不需要 base64 图片内容, 只统计数量 (编辑时再按需拉取)
+      select: postListSelect,
     }),
     prisma.post.count({ where }),
   ]);
+  const imageCounts = await fetchImageCounts(rows.map(r => r.id));
+  const items = rows.map(r => ({ ...r, imageCount: imageCounts.get(r.id) || 0 }));
   return { items, total, page, pageSize };
 }
 
