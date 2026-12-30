@@ -28,6 +28,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [favorited, setFavorited] = useState(false);
+  const [lightbox, setLightbox] = useState<string | null>(null); // 图片放大预览
 
   const load = async () => {
     try {
@@ -110,7 +111,14 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           <div className="grid grid-cols-3 gap-2 mb-4">
             {post.images.map((url, i) => (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={i} src={url} alt="" loading="lazy" className="w-full aspect-square object-cover rounded-lg" />
+              <img
+                key={i}
+                src={url}
+                alt=""
+                loading="lazy"
+                onClick={() => setLightbox(url)}
+                className="w-full aspect-square object-cover rounded-lg cursor-zoom-in"
+              />
             ))}
           </div>
         )}
@@ -173,6 +181,21 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           {post.comments.length === 0 && <p className="text-slate-400 text-sm">还没有评论, 来抢沙发~</p>}
         </div>
       </div>
+
+      {/* 图片放大灯箱 */}
+      {lightbox && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={() => setLightbox(null)}>
+          <button
+            className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white"
+            onClick={() => setLightbox(null)}
+            aria-label="关闭"
+          >
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" /></svg>
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={lightbox} alt="" className="max-h-[85vh] max-w-[92vw] rounded-xl object-contain" />
+        </div>
+      )}
     </div>
   );
 }
